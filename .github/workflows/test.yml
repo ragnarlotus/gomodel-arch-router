@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout extension
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned GoModel
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ENTERPILOT/GoModel
+          ref: 6441ef50253ddacc3421f3cf5f64721a2f6bbcf8
+          path: .upstream/gomodel
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Install official dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base=https://github.com/ENTERPILOT/GoModel/releases/download/v0.2.15
+          archive=gomodel_0.2.15_dashboard.tar.gz
+          curl -fsSL --retry 3 "$base/checksums.txt" -o gomodel-checksums.txt
+          curl -fsSL --retry 3 "$base/$archive" -o "$archive"
+          grep -E "[[:space:]]${archive}$" gomodel-checksums.txt | sha256sum --check
+          tar -xzf "$archive" -C "$GITHUB_WORKSPACE/.upstream/gomodel"
+
+      - name: Test, vet and build
+        run: bash scripts/build.sh .upstream/gomodel "$RUNNER_TEMP/gomodel-arch-router"
+
+      - name: Smoke test compiled gateway
+        run: bash scripts/smoke.sh "$RUNNER_TEMP/gomodel-arch-router"
